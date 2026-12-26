@@ -3,7 +3,7 @@
 Covers:
 - Auth: signup/login set httpOnly access_token cookie; /auth/me works with cookie & 401 without;
         /auth/logout clears cookie; Bearer header fallback still works
-- Chat: Gemini-powered itinerary generation
+- Chat: AI-assisted itinerary generation
 - Itineraries: CRUD + per-user list + 403/404 isolation
 """
 import os
@@ -13,7 +13,9 @@ import uuid
 import pytest
 import requests
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://odyssey-planner.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.getenv("ODYS_LIVE_TEST_URL", "").strip().rstrip("/")
+if not BASE_URL:
+    pytest.skip("Live tests require ODYS_LIVE_TEST_URL and a disposable API", allow_module_level=True)
 API = f"{BASE_URL}/api"
 
 
@@ -164,7 +166,7 @@ class TestAuthCookies:
         assert r.status_code == 401
 
 
-# ---- Chat (Gemini) ----
+# ---- Chat (live model) ----
 @pytest.fixture(scope="session")
 def chat_itinerary(api_client, auth):
     """Call /api/chat once and cache the generated itinerary. Uses cookie auth."""
@@ -186,7 +188,7 @@ def chat_itinerary(api_client, auth):
     r = api_client.post(f"{API}/chat", json=payload, timeout=120)
     print(f"/chat took {time.time()-t0:.1f}s -> {r.status_code}")
     if r.status_code != 200:
-        pytest.skip(f"Gemini chat failed ({r.status_code}): {r.text[:200]}")
+        pytest.skip(f"Live chat failed ({r.status_code}): {r.text[:200]}")
     return r.json()
 
 
@@ -201,7 +203,7 @@ class TestChat:
         assert "action" in data
         assert "itinerary" in data
         it = data["itinerary"]
-        assert it is not None, "Gemini returned null itinerary for an explicit create request"
+        assert it is not None, "Chat returned null itinerary for an explicit create request"
         assert isinstance(it.get("days"), list) and len(it["days"]) >= 1
         first_day = it["days"][0]
         assert "day_number" in first_day
