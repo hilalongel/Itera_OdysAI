@@ -5,8 +5,8 @@ returns them in the exact shape the frontend (Dashboard.jsx) expects:
 
     {
         "reply": "<short chat message>",
-        "action": "create" | "update",
-        "itinerary": {
+        "action": "chat" | "create" | "update",
+        "itinerary": None | {
             "title": str,
             "destination": str,
             "start_date": "YYYY-MM-DD",
@@ -37,19 +37,18 @@ import json
 import logging
 from datetime import date
 
-from openai import OpenAI
+from openai import AsyncOpenAI
 
 logger = logging.getLogger("odysai.llm")
 
-# The committed key is a Groq key (gsk_...). Prefer GROQ_API_KEY, but fall back
-# to the legacy XAI_API_KEY name that the project currently ships with.
+# Keep support for the earlier environment variable used by existing installations.
 _API_KEY = os.environ.get("GROQ_API_KEY") or os.environ.get("XAI_API_KEY")
 _BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 _MODEL = os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile")
 
 _ALLOWED_TYPES = ("Flight", "Hotel", "Activity")
 
-_client = OpenAI(api_key=_API_KEY, base_url=_BASE_URL) if _API_KEY else None
+_client = AsyncOpenAI(api_key=_API_KEY, base_url=_BASE_URL) if _API_KEY else None
 
 
 SYSTEM_PROMPT = """You are OdysAI, an expert travel planner and friendly travel companion.
@@ -186,7 +185,7 @@ Recent conversation history: {json.dumps(history or [], ensure_ascii=False)}
 Return the JSON object now."""
 
     # response_format json_object forces Groq/OpenAI to emit valid JSON.
-    response = _client.chat.completions.create(
+    response = await _client.chat.completions.create(
         model=_MODEL,
         temperature=0.7,
         response_format={"type": "json_object"},
@@ -200,7 +199,7 @@ Return the JSON object now."""
     try:
         parsed = json.loads(content)
     except json.JSONDecodeError:
-        logger.error("Model returned non-JSON content: %s", content[:500])
+        logger.error("The model response was not valid JSON.")
         raise
 
     action = parsed.get("action")

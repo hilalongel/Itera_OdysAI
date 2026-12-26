@@ -1,9 +1,11 @@
-"""OdysAI FastAPI backend — travel itinerary organizer powered by Gemini 3 Flash."""
+"""FastAPI routes for OdysAI travel planning and saved itineraries."""
+from contextlib import asynccontextmanager
+import os
 from dotenv import load_dotenv
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv()
+load_dotenv(ROOT_DIR / ".env")
 
 import logging
 from datetime import datetime, timezone
@@ -15,6 +17,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 from database import init_db, get_conn
 from auth import (
+    signing_secret,
     hash_password,
     verify_password,
     create_access_token,
@@ -27,7 +30,22 @@ from llm_service import generate_itinerary
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("odysai")
 
-app = FastAPI(title="OdysAI")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    signing_secret()
+    init_db()
+    logger.info("OdysAI SQLite database initialized.")
+    yield
+
+
+def frontend_origins():
+    default = "http://localhost:3000,http://127.0.0.1:3000"
+    origins = [value.strip().rstrip("/") for value in os.getenv("FRONTEND_ORIGINS", default).split(",")]
+    return [origin for origin in origins if origin and origin != "*"]
+
+
+app = FastAPI(title="OdysAI", lifespan=lifespan)
 api_router = APIRouter(prefix="/api")
 
 
@@ -57,7 +75,7 @@ class Activity(BaseModel):
 class Day(BaseModel):
     day_number: int
     weather_snapshot: Optional[str] = ""
-    activities: List[Activity] = []
+    activities: List[Activity] = Field(default_factory=list)
 
 
 class ItineraryPayload(BaseModel):
@@ -65,14 +83,14 @@ class ItineraryPayload(BaseModel):
     destination: Optional[str] = ""
     start_date: Optional[str] = ""
     end_date: Optional[str] = ""
-    days: List[Day] = []
+    days: List[Day] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):
     message: str = ""
-    preferences: dict = {}
+    preferences: dict = Field(default_factory=dict)
     current_itinerary: Optional[dict] = None
-    history: List[dict] = []
+    history: List[dict] = Field(default_factory=list)
 
 
 # ----------------------------- Helpers -----------------------------
@@ -92,16 +110,17 @@ def _fetch_full_itinerary(conn, itinerary_id: int, user_id: int) -> Optional[dic
         "SELECT * FROM itinerary_days WHERE itinerary_id = ? ORDER BY day_number",
         (itinerary_id,),
     ).fetchall()
-    day_list = []
-    for d in days:
-        d = dict(d)
-        acts = conn.execute(
-            "SELECT * FROM activities WHERE day_id = ? ORDER BY activity_id",
-            (d["day_id"],),
-        ).fetchall()
-        d["activities"] = [dict(a) for a in acts]
-        day_list.append(d)
-    itinerary["days"] = day_list
+    # Fetch activities for the entire trip in one query, including multi-day trips.
+    by_day = {row["day_id"]: {**dict(row), "activities": []} for row in days}
+    activities = conn.execute(
+        """SELECT a.* FROM activities AS a
+           JOIN itinerary_days AS d ON d.day_id = a.day_id
+           WHERE d.itinerary_id = ? ORDER BY a.day_id, a.activity_id""",
+        (itinerary_id,),
+    )
+    for activity in activities:
+        by_day[activity["day_id"]]["activities"].append(dict(activity))
+    itinerary["days"] = list(by_day.values())
     return itinerary
 
 
@@ -283,13 +302,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origin_regex=".*",
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=frontend_origins(),
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
-
-
-@app.on_event("startup")
-async def on_startup():
-    init_db()
-    logger.info("OdysAI SQLite database initialized.")

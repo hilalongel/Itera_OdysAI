@@ -4,7 +4,9 @@ import uuid
 import requests
 import pytest
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://5da0f8ec-f94f-4835-90f3-c4a5cf6f4f01.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.getenv("ODYS_LIVE_TEST_URL", "").strip().rstrip("/")
+if not BASE_URL:
+    pytest.skip("Live tests require ODYS_LIVE_TEST_URL and a disposable API", allow_module_level=True)
 
 UNIQUE = uuid.uuid4().hex[:8]
 EMAIL = f"TEST_{UNIQUE}@odysai.com"

@@ -1,159 +1,98 @@
-# Here are your Instructions
-# OdysAI
+# OdysAI · Travel itinerary planner
 
-An AI-powered travel itinerary planner. Users sign up, set their travel preferences (destination, dates, budget, travel style, activities), and an AI agent generates a structured day-by-day itinerary that is saved to their account.
+Plan a trip one day at a time. Choose a destination, dates, budget and travel preferences, then ask for a first itinerary. Refine the plan in chat and save the version you want to revisit.
 
-- **Backend:** FastAPI + SQLite, with JWT cookie authentication. Itineraries are generated through the [Groq](https://console.groq.com) API (OpenAI-compatible).
-- **Frontend:** React (Create React App + CRACO), styled with Tailwind CSS.
+This is a fork of [damla-ucar7/Itera_OdysAI](https://github.com/damla-ucar7/Itera_OdysAI). The changes here focus on a reproducible local setup, session handling, efficient SQLite reads and automated backend tests.
 
----
+[Backend routes](backend/server.py) · [Database schema](backend/database.py) · [Local tests](backend/tests/test_local.py) · [React client](frontend/README.md)
 
-## Prerequisites
+## How it works
 
-Before you start, make sure you have:
+| Component | Responsibility |
+| --- | --- |
+| React, Tailwind CSS and Axios | Collect preferences, display a day-by-day plan and send edits |
+| FastAPI | Manage sign-in, authorize each request and save trips for the current user |
+| Groq via the OpenAI Python SDK | Generate or revise a plan from preferences and chat history |
+| SQLite | Store users, itineraries, days and activities |
 
-- **Python 3.11** (the project was built and tested on 3.11) — https://www.python.org/downloads/
-- **Node.js 18+** and **Yarn** — https://nodejs.org and `npm install -g yarn`
-- **Git** — https://git-scm.com
-- **A Groq API key** (free) — create one at https://console.groq.com → *API Keys*
+Generating a trip and saving it are separate actions. You can try the database and sign-in flow without a model key. Weather notes, prices and booking links are generated suggestions and need independent verification.
 
----
+## Quick start
 
-## 1. Clone the repository
+Use Python 3.11 or 3.12, Node.js 22 and Yarn Classic 1.22.22. The commands below work in a macOS or Linux terminal.
 
-```bash
-git clone https://github.com/damla-ucar7/OdysAI.git
-cd OdysAI
-```
-
-The project has two parts that run side by side:
-
-```
-OdysAI/
-├── backend/      FastAPI server, database, AI service
-└── frontend/     React single-page app
-```
-
----
-
-## 2. Backend setup
-
-From the project root:
+### 1. Start the API
 
 ```bash
-cd backend
-
-# Create and activate a virtual environment
-python -m venv .venv
-
-# Activate it:
-#   Windows (CMD):        .venv\Scripts\activate
-#   Windows (PowerShell): .venv\Scripts\Activate.ps1
-#   macOS / Linux:        source .venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+git clone https://github.com/hilalongel/Itera_OdysAI.git
+cd Itera_OdysAI/backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python init_local.py
+python -m uvicorn server:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Configure environment variables
+On Windows PowerShell, use `py -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for the environment steps.
 
-Create a file named `.env` inside the `backend/` folder:
+The setup script creates a local `.env` with a random signing secret and preserves any existing file. On startup, the API initializes `backend/odysai.db`. Open [the health endpoint](http://localhost:8000/api/) or [the interactive API documentation](http://localhost:8000/docs).
 
-```
-GROQ_API_KEY=gsk_your_groq_api_key_here
-JWT_SECRET=replace_with_a_long_random_string
-```
+### 2. Start the frontend
 
-- `GROQ_API_KEY` — your key from the Groq console. It must start with `gsk_`.
-- `JWT_SECRET` — any long random string used to sign login tokens. Generate one with:
-  ```bash
-  python -c "import secrets; print(secrets.token_hex(32))"
-  ```
-
-> **Never commit your `.env` file.** It is already listed in `.gitignore`.
-
-### Run the backend
-
-```bash
-uvicorn server:app --reload --port 8000
-```
-
-The API is now running at `http://localhost:8000`. The SQLite database (`odysai.db`) is created automatically on first launch.
-
----
-
-## 3. Frontend setup
-
-Open a **second terminal** and from the project root:
+Open a second terminal in the repository root.
 
 ```bash
 cd frontend
-yarn install
-```
-
-### Configure environment variables
-
-Create a file named `.env` inside the `frontend/` folder:
-
-```
-REACT_APP_BACKEND_URL=http://localhost:8000
-```
-
-This tells the React app where to find the backend API.
-
-### Run the frontend (development)
-
-```bash
+cp -n .env.example .env
+yarn install --frozen-lockfile
 yarn start
 ```
 
-The app opens at `http://localhost:3000` and talks to the backend on port 8000.
+Open [localhost:3000](http://localhost:3000). Use the same hostname for the browser and API so the session cookie follows both requests.
 
----
+### 3. Try a trip
 
-## 4. Building for production
+For the full chat flow, add a [Groq API key](https://console.groq.com/keys) to `GROQ_API_KEY` in `backend/.env` and restart the API. For example, choose Istanbul for two days, select a moderate budget and ask for a slower second afternoon. Save the plan and reopen it from the sidebar. Chat sends your preferences, recent messages and current plan to the configured provider.
 
-To create an optimized production build of the frontend:
+To try storage without a model key, use [the API documentation](http://localhost:8000/docs). Sign up through `POST /api/auth/signup`, submit the following body to `POST /api/itineraries` and inspect the result with `GET /api/itineraries`.
 
-```bash
-cd frontend
-yarn build
+```json
+{
+  "title": "A morning on the Bosphorus",
+  "destination": "Istanbul",
+  "days": [
+    {
+      "day_number": 1,
+      "activities": [
+        { "title": "Ferry to Kadıköy", "time_slot": "09:30" },
+        { "title": "Explore the market", "time_slot": "10:30" }
+      ]
+    }
+  ]
+}
 ```
 
-This generates a static bundle in `frontend/build/`. You can serve that folder with any static file server, while the FastAPI backend runs separately (e.g. behind a reverse proxy). Remember to point `REACT_APP_BACKEND_URL` at your deployed backend URL before building for production.
+## Run the tests
 
----
+From `backend/` with the virtual environment active, run the following command.
 
-## Environment variables reference
+```bash
+python -m pytest -q
+```
 
-| File           | Variable                | Required | Description                                          |
-| -------------- | ----------------------- | -------- | ---------------------------------------------------- |
-| `backend/.env` | `GROQ_API_KEY`          | Yes      | Groq API key (starts with `gsk_`).                   |
-| `backend/.env` | `JWT_SECRET`            | Yes      | Secret used to sign auth tokens. Use a long random string. |
-| `backend/.env` | `LLM_MODEL`             | No       | Override the model. Defaults to `llama-3.3-70b-versatile`. |
-| `backend/.env` | `LLM_BASE_URL`          | No       | Override the API endpoint. Defaults to Groq.         |
-| `frontend/.env`| `REACT_APP_BACKEND_URL` | Yes      | URL of the backend API (e.g. `http://localhost:8000`). |
+The local suite uses a temporary SQLite database and a simulated model response. It covers authentication, logout, account isolation, trip updates and the number of database queries used to load a trip. A saved itinerary takes three SELECT queries regardless of the number of days.
 
----
+Two additional test modules are opt-in. Setting `ODYS_LIVE_TEST_URL` points them at a running test API. They create accounts, modify records and can incur model charges. Only use a disposable test instance.
 
-## Troubleshooting
+## Configuration
 
-**`401 Invalid API Key` when generating an itinerary**
-Your `GROQ_API_KEY` is missing, malformed, or revoked. Open `backend/.env`, confirm the line is exactly `GROQ_API_KEY=gsk_...` with a single `=` and no quotes or spaces, then restart the backend.
+| File | Setting | Purpose |
+| --- | --- | --- |
+| `backend/.env` | `JWT_SECRET` | Required for session signing. Generated by `init_local.py`. |
+| `backend/.env` | `GROQ_API_KEY` | Required for model-generated plans |
+| `backend/.env` | `LLM_MODEL`, `LLM_BASE_URL` | Optional model and provider overrides |
+| `backend/.env` | `FRONTEND_ORIGINS` | Comma-separated list of trusted browser origins, including scheme and port |
+| `backend/.env` | `ODYS_LOCAL_HTTP` | Set to `1` only for a loopback HTTP setup. Omit for HTTPS. |
+| `frontend/.env` | `REACT_APP_BACKEND_URL` | API origin without the `/api` suffix |
 
-**Login works but generating/saving fails with 401**
-The auth token is stored in a cookie set with `Secure` + `SameSite=None`, which some browsers refuse to store over plain `http://localhost`. If this happens during local development, either run the app over HTTPS, or temporarily relax the cookie flags in `backend/auth.py` (`secure=False`, `samesite="lax"`) for local testing only.
-
-**`ModuleNotFoundError: No module named 'openai'`**
-Make sure `openai>=1.0.0` is in `requirements.txt` and run `pip install -r requirements.txt` again inside your activated virtual environment.
-
-**Frontend can't reach the backend**
-Confirm both servers are running, and that `REACT_APP_BACKEND_URL` in `frontend/.env` matches the backend's address. After changing a `.env` value, restart `yarn start` (React only reads env vars at startup).
-
----
-
-## Tech stack
-
-- **Backend:** FastAPI, Uvicorn, SQLite, PyJWT, bcrypt, OpenAI Python SDK (pointed at Groq)
-- **Frontend:** React, Create React App, CRACO, Tailwind CSS, Axios
-- **AI:** Groq API (`llama-3.3-70b-versatile` by default)
+Keep credentials in the backend environment. The React build includes client-side environment variables. For HTTPS deployments, configure the exact frontend origin, remove local HTTP mode and supply a new signing secret. Restart both development servers after changing their environment files.
